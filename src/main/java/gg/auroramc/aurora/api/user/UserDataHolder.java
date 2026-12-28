@@ -36,6 +36,14 @@ public abstract class UserDataHolder implements DataHolder {
         return owner != null ? owner : Aurora.getUserManager().getUser(uuid.get());
     }
 
+    /**
+     * With a {@link ProfileProvider}, every profile has its own holder data. Return true if this holder separates its
+     * data by profile itself, then it always gets all of it.
+     */
+    public boolean isProfileAware() {
+        return false;
+    }
+
     @Nullable
     public Player getPlayer() {
         return Bukkit.getPlayer(uuid.get());

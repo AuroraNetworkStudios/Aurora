@@ -37,6 +37,7 @@ public class UserManager implements Listener {
     private final OfflineCopies offline;
     private final Edits edits;
     private final Saving saving;
+    private final Profiles profiles;
     private final Sessions sessions;
     @Getter
     private final LatencyMeasure loadLatencyMeasure = new LatencyMeasure();
@@ -51,7 +52,9 @@ public class UserManager implements Listener {
         edits = new Edits(state, offline);
         var events = new UserEvents(state);
         saving = new Saving(state, edits, events);
-        sessions = new Sessions(state, edits, offline, saving, events);
+        profiles = new Profiles(state, events);
+        sessions = new Sessions(state, edits, offline, saving, events, profiles);
+        registerUserDataHolder(UserProfilesHolder.class);
 
         Bukkit.getPluginManager().registerEvents(this, Aurora.getInstance());
         Bukkit.getOnlinePlayers().forEach(sessions::joinedEarly);
@@ -88,6 +91,26 @@ public class UserManager implements Listener {
 
     public <T extends UserDataHolder> void registerUserDataHolder(Class<T> clazz) {
         state.getDataHolders().add(clazz);
+    }
+
+    /**
+     * @param provider the plugin that has the players' profiles, see {@link ProfileProvider}
+     */
+    public void setProfileProvider(ProfileProvider provider) {
+        profiles.setProvider(provider);
+    }
+
+    /**
+     * Gives an online player the data of a profile, call it when they start playing one. Their {@link AuroraUser} is
+     * replaced, so the unloaded event is called for the old one and the loaded event for the new one. Nothing happens
+     * if they already have the data of this profile. While their data is still loading nothing happens either, it asks
+     * {@link ProfileProvider#getActiveProfile} once loaded, so that has to return the new profile before this is called.
+     *
+     * @param player  the player's uuid
+     * @param profile the profile's id
+     */
+    public void switchProfile(UUID player, UUID profile) {
+        profiles.switchProfile(player, profile);
     }
 
     /**

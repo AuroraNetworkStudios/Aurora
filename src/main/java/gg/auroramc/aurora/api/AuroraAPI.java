@@ -9,6 +9,7 @@ import gg.auroramc.aurora.api.menu.Requirement;
 import gg.auroramc.aurora.api.placeholder.PlaceholderHandler;
 import gg.auroramc.aurora.internal.placeholder.PlaceholderHandlerRegistry;
 import gg.auroramc.aurora.api.user.AuroraUser;
+import gg.auroramc.aurora.api.user.ProfileProvider;
 import gg.auroramc.aurora.api.user.UserManager;
 import gg.auroramc.aurora.api.economy.EconomyProvider;
 import gg.auroramc.aurora.api.leaderboard.Leaderboards;
@@ -60,6 +61,13 @@ public class AuroraAPI {
      */
     public static UserManager getUserManager() {
         return Aurora.getUserManager();
+    }
+
+    /**
+     * Gives every profile of a player its own user data. For plugins that have profiles, see {@link ProfileProvider}.
+     */
+    public static void setProfileProvider(ProfileProvider provider) {
+        Aurora.getUserManager().setProfileProvider(provider);
     }
 
     /**

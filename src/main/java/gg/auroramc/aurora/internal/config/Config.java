@@ -19,6 +19,7 @@ public class Config {
     private Boolean modernBlockTracker = true;
     private MySqlConfig mysql;
     private LeaderboardConfig leaderboards;
+    private ProfilesConfig profiles = new ProfilesConfig();
     private String defaultEconomyProvider = "auto-detect";
     private Set<String> itemMatchers = Set.of(
             "CustomFishing",
@@ -243,6 +244,14 @@ public class Config {
                             "When it's off, offline players can't be changed, only players online on this server.",
                             "Changing this requires a restart"));
                     yaml.set("config-version", 18);
+                },
+                (yaml) -> {
+                    yaml.set("profiles.shared-data", List.of("aurora/localization"));
+                    yaml.set("profiles.delete-data-with-profile", false);
+                    yaml.setComments("profiles", List.of("With a plugin that gives players several profiles, every profile has its own data: stash, meta, quests, collections..."));
+                    yaml.setComments("profiles.shared-data", List.of("Data that all profiles of a player share, by its name in their file in userdata. aurora/localization is their language"));
+                    yaml.setComments("profiles.delete-data-with-profile", List.of("false: the data of a deleted profile is kept. true: it's removed the next time the player switches profile"));
+                    yaml.set("config-version", 19);
                 }
         );
     }
