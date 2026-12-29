@@ -454,6 +454,7 @@ public class MySqlStorage implements UserStorage {
                     statement.execute(schema);
                 }
             }
+            addProfilesToLeaderboard(connection);
             try {
                 convertToUtf8mb4(connection);
             } catch (SQLException e) {
@@ -463,6 +464,30 @@ public class MySqlStorage implements UserStorage {
                         + tableName + ", " + syncTableName + " and " + LEADERBOARD_TABLE + ". Error: " + e.getMessage());
             }
             removeOldSyncFlags(connection);
+        }
+    }
+
+    // Tables created before there were profiles
+    private void addProfilesToLeaderboard(Connection connection) throws SQLException {
+        if (leaderboardHasProfiles(connection)) return;
+        Aurora.logger().info("Adding profiles to the table " + LEADERBOARD_TABLE + ", this happens once...");
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE `" + LEADERBOARD_TABLE + "` ADD COLUMN profile VARCHAR(36) NOT NULL DEFAULT '', "
+                    + "ADD COLUMN profile_name VARCHAR(255), DROP INDEX unique_player_board, "
+                    + "ADD UNIQUE KEY unique_player_profile_board (player_uuid, profile, board)");
+        } catch (SQLException e) {
+            // Another server starting at the same time may have done it
+            if (!leaderboardHasProfiles(connection)) throw e;
+        }
+    }
+
+    private boolean leaderboardHasProfiles(Connection connection) throws SQLException {
+        String query = "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'profile'";
+        try (PreparedStatement ps = connection.prepareStatement(query)) {
+            ps.setString(1, LEADERBOARD_TABLE);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 

@@ -20,15 +20,23 @@ public final class UserProfilesHolder extends UserDataHolder {
 
     // Whose data the other holders have, null if the player never played a profile here
     private volatile UUID active;
+    // The one that got what they had before they had profiles, null if they never played one
+    private volatile UUID legacy;
     // By profile id, then by holder id
     private volatile ConfigurationSection profiles;
 
-    @Nullable UUID getActive() {
+    public @Nullable UUID getActive() {
         return active;
     }
 
-    void setActive(UUID active) {
-        this.active = active;
+    public @Nullable UUID getLegacy() {
+        return legacy;
+    }
+
+    // Their first profile, the data they already have becomes that profile's
+    void setLegacy(UUID legacy) {
+        this.legacy = legacy;
+        this.active = legacy;
         dirty.set(true);
     }
 
@@ -40,6 +48,7 @@ public final class UserProfilesHolder extends UserDataHolder {
     @Override
     public void serializeInto(ConfigurationSection data) {
         data.set("active", active != null ? active.toString() : null);
+        data.set("legacy", legacy != null ? legacy.toString() : null);
         data.set("profiles", profiles);
     }
 
@@ -47,6 +56,7 @@ public final class UserProfilesHolder extends UserDataHolder {
     public void initFrom(@Nullable ConfigurationSection data) {
         if (data == null) return;
         active = data.isString("active") ? UUID.fromString(data.getString("active")) : null;
+        legacy = data.isString("legacy") ? UUID.fromString(data.getString("legacy")) : null;
         profiles = data.getConfigurationSection("profiles");
     }
 
@@ -65,6 +75,7 @@ public final class UserProfilesHolder extends UserDataHolder {
             if (!key.equals(KEY)) (isShared.test(key) ? result : left).set(key, all.get(key));
         }
         result.set(KEY + ".active", to.toString());
+        result.set(KEY + ".legacy", all.get(KEY + ".legacy"));
         if (isKept.test(from)) result.set(KEY + ".profiles." + from, left);
 
         var stored = all.getConfigurationSection(KEY + ".profiles");

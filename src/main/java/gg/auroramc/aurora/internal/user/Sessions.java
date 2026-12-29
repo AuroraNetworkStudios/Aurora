@@ -145,12 +145,12 @@ public final class Sessions {
 
         var lbm = Aurora.getExpansionManager().getExpansion(LeaderboardExpansion.class);
         if (maybeUser != null) {
-            lbm.loadUser(uuid).thenAcceptAsync(maybeUser.getLeaderboardEntries()::putAll);
+            lbm.loadUser(user).thenAcceptAsync(maybeUser.getLeaderboardEntries()::putAll);
             maybeUser.loadFromUser(user);
             user = maybeUser;
             Aurora.logger().debug("Updated user " + uuid + " in cache");
         } else {
-            lbm.loadUser(uuid).thenAcceptAsync(user.getLeaderboardEntries()::putAll);
+            lbm.loadUser(user).thenAcceptAsync(user.getLeaderboardEntries()::putAll);
             state.cache.put(uuid, user);
             Aurora.logger().debug("Loaded user " + uuid + " into cache");
         }

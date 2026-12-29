@@ -32,8 +32,18 @@ public interface ProfileProvider {
     }
 
     /**
+     * The name of a profile, for placeholders and leaderboards.
+     *
+     * @return its name, or null if it has none or the profile is unknown
+     */
+    @Nullable
+    default String getName(UUID profile) {
+        return null;
+    }
+
+    /**
      * Whether a profile was deleted for good. Its data is removed the next time the player switches profile, if
-     * delete-data-with-profile is on in Aurora's config.
+     * delete-data-with-profile is on in Aurora's config. Also call {@link UserManager#removeProfile} when one is deleted.
      */
     default boolean isDeleted(UUID profile) {
         return false;

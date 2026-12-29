@@ -6,6 +6,8 @@ import gg.auroramc.aurora.internal.expansions.leaderboard.storage.sqlite.SqliteL
 import gg.auroramc.aurora.internal.user.storage.sql.MySqlLeaderboardStorage;
 import gg.auroramc.aurora.internal.user.storage.sql.MySqlStorage;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.*;
 
 public interface LeaderboardStorage {
@@ -17,10 +19,17 @@ public interface LeaderboardStorage {
     }
 
     List<LbEntry> getTopEntries(String board, int limit);
-    Map<String, LbEntry> getPlayerEntries(UUID uuid);
+    Map<String, LbEntry> getPlayerEntries(UUID uuid, @Nullable UUID profile);
     long getTotalEntryCount(String board);
     void clearBoard(String board);
-    void updateEntry(UUID uuid, Set<BoardValue> values);
-    void bulkUpdateEntries(Map<UUID, Set<BoardValue>> values);
+    void updateEntry(BoardOwner owner, Set<BoardValue> values);
+    void bulkUpdateEntries(Map<BoardOwner, Set<BoardValue>> values);
+
+    /**
+     * Gives the entries a player had before they had profiles to one of them.
+     */
+    void claimEntries(UUID uuid, UUID profile);
+
+    void removeEntries(UUID uuid, UUID profile);
     void dispose();
 }

@@ -51,13 +51,14 @@ public class LbPlaceholderHandler implements PlaceholderHandler {
 
             return switch (type) {
                 case "name" -> entry.getName();
+                case "profile" -> entry.getProfileName() != null ? entry.getProfileName() : "";
                 case "value" -> String.valueOf(entry.getValue());
                 case "fvalue" -> AuroraAPI.formatNumber(entry.getValue());
                 case "cvalue" -> lbm.formatValue(entry);
                 default -> "Invalid type: " + type;
             };
         } catch (Exception ignored) {
-            return "Invalid format, try: %aurora_lb_[board]_[name|value|fvalue|cvalue]_[number]%";
+            return "Invalid format, try: %aurora_lb_[board]_[name|profile|value|fvalue|cvalue]_[number]%";
         }
     }
 
@@ -70,6 +71,7 @@ public class LbPlaceholderHandler implements PlaceholderHandler {
     public List<String> getPatterns() {
         return lbm.getBoards().stream().flatMap(board -> Stream.of(
                 board + "_name_[number]%",
+                board + "_profile_[number]",
                 board + "_value_[number]",
                 board + "_fvalue_[number]",
                 board + "_cvalue_[number]"

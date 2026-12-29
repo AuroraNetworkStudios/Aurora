@@ -4,12 +4,14 @@ import gg.auroramc.aurora.Aurora;
 import gg.auroramc.aurora.api.message.Text;
 import gg.auroramc.aurora.api.user.storage.SaveReason;
 import gg.auroramc.aurora.api.user.storage.UserStorage;
+import gg.auroramc.aurora.internal.expansions.leaderboard.LeaderboardExpansion;
 import gg.auroramc.aurora.internal.user.*;
 import gg.auroramc.aurora.internal.user.migration.StorageMigrator;
 import gg.auroramc.aurora.internal.user.storage.LatencyMeasure;
 import gg.auroramc.aurora.internal.user.storage.YamlStorage;
 import gg.auroramc.aurora.internal.user.storage.sql.MySqlStorage;
 import lombok.Getter;
+import org.jetbrains.annotations.Nullable;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -101,6 +103,14 @@ public class UserManager implements Listener {
     }
 
     /**
+     * @return the plugin that has the players' profiles, or null if there is none
+     */
+    @Nullable
+    public ProfileProvider getProfileProvider() {
+        return profiles.getProvider();
+    }
+
+    /**
      * Gives an online player the data of a profile, call it when they start playing one. Their {@link AuroraUser} is
      * replaced, so the unloaded event is called for the old one and the loaded event for the new one. Nothing happens
      * if they already have the data of this profile. While their data is still loading nothing happens either, it asks
@@ -111,6 +121,14 @@ public class UserManager implements Listener {
      */
     public void switchProfile(UUID player, UUID profile) {
         profiles.switchProfile(player, profile);
+    }
+
+    /**
+     * Takes a deleted profile off the leaderboards, call it after {@link ProfileProvider#isDeleted} returns true for
+     * it. The player can be offline.
+     */
+    public CompletableFuture<Void> removeProfile(UUID player, UUID profile) {
+        return Aurora.getExpansionManager().getExpansion(LeaderboardExpansion.class).removeProfile(player, profile);
     }
 
     /**

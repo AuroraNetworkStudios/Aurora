@@ -4,6 +4,7 @@ import com.google.common.collect.Maps;
 import gg.auroramc.aurora.Aurora;
 import gg.auroramc.aurora.api.AuroraAPI;
 import gg.auroramc.aurora.api.leaderboard.LbEntry;
+import gg.auroramc.aurora.internal.user.UserProfilesHolder;
 import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.Bukkit;
@@ -12,6 +13,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -107,6 +109,14 @@ public class AuroraUser {
         }
 
         return null;
+    }
+
+    /**
+     * The profile this data belongs to, null without a profile plugin (see {@link ProfileProvider}).
+     */
+    @Nullable
+    public UUID getProfile() {
+        return getData(UserProfilesHolder.class).getActive();
     }
 
     public UserMetaHolder getMetaData() {

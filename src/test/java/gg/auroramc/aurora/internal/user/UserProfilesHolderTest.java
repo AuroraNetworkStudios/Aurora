@@ -20,6 +20,7 @@ public class UserProfilesHolderTest {
         var data = new YamlConfiguration();
         data.set("aurora/meta.coins", 5.0);
         data.set("aurora/localization.language", "fr");
+        data.set("aurora/profiles.legacy", first.toString());
 
         data = switchProfile(data, first, second, null);
         assertFalse(data.contains("aurora/meta.coins"), "a new profile starts empty");
@@ -36,6 +37,7 @@ public class UserProfilesHolderTest {
         assertEquals(2.0, data.get("aurora/meta.gems"));
         assertFalse(data.contains("aurora/meta.coins"));
         assertEquals(second.toString(), data.getString("aurora/profiles.active"));
+        assertEquals(first.toString(), data.getString("aurora/profiles.legacy"));
     }
 
     @Test

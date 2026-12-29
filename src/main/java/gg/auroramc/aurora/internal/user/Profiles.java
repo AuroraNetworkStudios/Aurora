@@ -7,8 +7,11 @@ import gg.auroramc.aurora.api.message.Text;
 import gg.auroramc.aurora.api.user.AuroraUser;
 import gg.auroramc.aurora.api.user.ProfileProvider;
 import gg.auroramc.aurora.api.user.UserDataHolder;
+import gg.auroramc.aurora.internal.expansions.leaderboard.LeaderboardExpansion;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+
+import lombok.Getter;
 
 import java.util.HashSet;
 import java.util.UUID;
@@ -22,6 +25,7 @@ public final class Profiles {
     private final UserState state;
     private final UserEvents events;
     // Null if there are no profiles
+    @Getter
     private volatile ProfileProvider provider;
 
     public Profiles(UserState state, UserEvents events) {
@@ -40,9 +44,16 @@ public final class Profiles {
             var user = state.cache.getIfPresent(uuid);
             // Still loading, see switchToActive
             if (user == null || !user.isLoaded()) return;
+            var lbm = Aurora.getExpansionManager().getExpansion(LeaderboardExpansion.class);
+            var isFirst = user.getProfile() == null;
             var switched = switchTo(provider, user, profile);
-            if (switched == user) return;
+            if (switched == user) {
+                // Their entries were loaded before they had a profile, they are this one's now
+                if (isFirst) lbm.loadUser(user).thenAcceptAsync(user.getLeaderboardEntries()::putAll);
+                return;
+            }
             state.cache.put(uuid, switched);
+            lbm.switchProfile(user, switched);
             events.callEvents(uuid, new AuroraUserUnloadedEvent(user), new AuroraUserLoadedEvent(switched));
         }
     }
@@ -65,7 +76,7 @@ public final class Profiles {
         if (active == null) {
             active = provider.getLegacyProfile(uuid);
             if (active == null) active = profile;
-            holder.setActive(active);
+            holder.setLegacy(active);
         }
         if (active.equals(profile)) return user;
 
@@ -81,7 +92,6 @@ public final class Profiles {
             var switched = new AuroraUser(uuid, true);
             switched.initData(data, state.dataHolders);
             switched.getDataHolders().forEach(it -> it.setDirty(true));
-            switched.getLeaderboardEntries().putAll(user.getLeaderboardEntries());
             return switched;
         } catch (Exception e) {
             user.setLoaded(true);
