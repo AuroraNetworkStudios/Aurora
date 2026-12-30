@@ -64,6 +64,18 @@ number-format:
 
 - `empty-placeholder` - the text leaderboard placeholders show when there is no player on the requested position. (default `---`)
 
+`profiles` - only used if you have a profile plugin that supports Aurora. See [Profiles](Profiles.md).
+
+- `shared-data` - data that is shared between all profiles of a player, using the keys from the userdata files. Changing this won't migrate the existing data of the profiles.
+- `delete-data-with-profile` - whether to permanently delete the data of a profile when the profile is deleted. (default `true`)
+
+```yaml
+profiles:
+  shared-data:
+    - "aurora/localization"
+  delete-data-with-profile: true
+```
+
 `default-economy-provider` - which economy plugin should be used when an action or requirement doesn't specify one. Use `auto-detect` to pick one automatically, or the name of a provider from [Economy providers](<Economy providers.md>). Changing this requires a full restart.
 
 `item-matchers` - the item plugins Aurora should hook into to resolve custom items (see [Item config](<Item config.md>)). Integrations are only loaded if the plugin is installed. Remove an entry if that integration causes errors.

@@ -50,6 +50,10 @@ Other Aurora plugins can put item rewards into a paginated stash, which players 
 
 [Item stash](<Item stash.md>)
 
+Since version 3.1.0 Aurora plugins can store separate data for every profile of a player, if you have a profile plugin that supports it:
+
+[Profiles](Profiles.md)
+
 Supported economy plugins and PlaceholderAPI placeholders:
 
 [Economy providers](<Economy providers.md>)
