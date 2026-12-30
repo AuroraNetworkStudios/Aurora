@@ -76,9 +76,15 @@ public final class Profiles {
 
     private AuroraUser switchTo(ProfileProvider provider, AuroraUser user, UUID profile) {
         var config = Aurora.getLibConfig().getProfiles();
-        var legacy = user.getProfile() == null ? provider.getLegacyProfile(user.getUniqueId()) : null;
+        var legacy = user.getProfile() == null ? getLegacyProfile(provider, user.getUniqueId()) : null;
         var switched = UserProfiles.of(user).switchTo(profile, legacy, config.getSharedData());
         if (config.getDeleteDataWithProfile()) UserProfiles.of(user).removeIf(provider::isDeleted);
         return switched;
+    }
+
+    // Data assigned to a deleted profile would be removed with it
+    static UUID getLegacyProfile(ProfileProvider provider, UUID uuid) {
+        var legacy = provider.getLegacyProfile(uuid);
+        return legacy != null && !provider.isDeleted(legacy) ? legacy : null;
     }
 }

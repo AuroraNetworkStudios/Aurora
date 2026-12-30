@@ -27,7 +27,7 @@ public interface ProfileProvider {
      * Gets the profile that existing user data is assigned to when a player uses profiles for the first time.
      *
      * @param player the player's uuid
-     * @return the profile id, or null to use the first active profile
+     * @return the profile id, or null to use the first active profile. Deleted profiles are ignored.
      */
     @Nullable
     default UUID getLegacyProfile(UUID player) {

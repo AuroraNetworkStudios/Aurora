@@ -1,5 +1,6 @@
 package gg.auroramc.aurora.internal.user;
 
+import gg.auroramc.aurora.api.user.ProfileProvider;
 import gg.auroramc.aurora.api.user.UserDataHolder;
 import gg.auroramc.aurora.api.user.UserLocalizationHolder;
 import gg.auroramc.aurora.api.user.UserMetaHolder;
@@ -121,6 +122,43 @@ public class UserProfilesTest {
         assertEquals(first, user.getProfile());
         save(played);
         assertEquals(5, coins(play(load(), first)));
+    }
+
+    @Test
+    void theOldDataIsNotGivenToADeletedProfile() throws Exception {
+        own = "aurora/meta:\n  coins: 5.0\n";
+        var deleted = new HashSet<UUID>();
+        var provider = new ProfileProvider() {
+            @Override
+            public UUID getActiveProfile(UUID player) {
+                return second;
+            }
+
+            @Override
+            public UUID getLegacyProfile(UUID player) {
+                return first;
+            }
+
+            @Override
+            public String getName(UUID profile) {
+                return profile.toString();
+            }
+
+            @Override
+            public boolean isDeleted(UUID profile) {
+                return deleted.contains(profile);
+            }
+        };
+        assertEquals(first, Profiles.getLegacyProfile(provider, player));
+
+        deleted.add(first);
+        var legacy = Profiles.getLegacyProfile(provider, player);
+        assertNull(legacy);
+        var played = load().getProfiles().switchTo(second, legacy, SHARED);
+        played.getProfiles().removeIf(provider::isDeleted);
+        save(played);
+        assertEquals(5, coins(load()));
+        assertEquals(Set.of(second), profiles.keySet());
     }
 
     @Test
