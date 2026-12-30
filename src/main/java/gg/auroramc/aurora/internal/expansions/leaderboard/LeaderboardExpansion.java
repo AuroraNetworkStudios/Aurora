@@ -7,9 +7,11 @@ import gg.auroramc.aurora.api.leaderboard.LbEntry;
 import gg.auroramc.aurora.api.leaderboard.Leaderboards;
 import gg.auroramc.aurora.api.user.AuroraUser;
 import gg.auroramc.aurora.internal.expansions.AuroraExpansion;
+import gg.auroramc.aurora.internal.expansions.leaderboard.storage.BoardOwner;
 import gg.auroramc.aurora.internal.expansions.leaderboard.storage.BoardValue;
 import gg.auroramc.aurora.internal.expansions.leaderboard.storage.LeaderboardStorage;
 import gg.auroramc.aurora.internal.placeholder.PlaceholderHandlerRegistry;
+import gg.auroramc.aurora.internal.user.UserProfiles;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -69,7 +71,7 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
         Bukkit.getOnlinePlayers().forEach(player -> {
             if (Bukkit.isStopping() || Aurora.isDisabling()) return;
             var user = Aurora.getUserManager().getUser(player.getUniqueId());
-            user.getLeaderboardEntries().putAll(storage.getPlayerEntries(player.getUniqueId()));
+            user.getLeaderboardEntries().putAll(storage.getPlayerEntries(player.getUniqueId(), user.getProfile()));
         });
 
         Aurora.logger().debug("Leaderboards updated.");
@@ -169,17 +171,57 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
     }
 
     /**
-     * Load the user leaderboard entries for every board.
+     * Load the user leaderboard entries of the active profile for every board.
      *
-     * @param uuid player uuid
+     * @param user user to load them for
      * @return a map of leaderboard entries
      */
-    public CompletableFuture<Map<String, LbEntry>> loadUser(UUID uuid) {
+    public CompletableFuture<Map<String, LbEntry>> loadUser(AuroraUser user) {
         return CompletableFuture.supplyAsync(() -> {
-            synchronized (getUpdateLock(uuid)) {
-                return storage.getPlayerEntries(uuid);
+            synchronized (getUpdateLock(user.getUniqueId())) {
+                return loadEntries(user);
             }
         });
+    }
+
+    private Map<String, LbEntry> loadEntries(AuroraUser user) {
+        var legacy = UserProfiles.of(user).getLegacy();
+        if (legacy != null) storage.claimEntries(user.getUniqueId(), legacy);
+        return storage.getPlayerEntries(user.getUniqueId(), user.getProfile());
+    }
+
+    /**
+     * Saves the leaderboard values of the previous profile and loads the entries of the new one.
+     */
+    public void switchProfile(AuroraUser from, AuroraUser to) {
+        var owner = getOwner(from);
+        // Computed synchronously, since value mappers may read player state that changes with the profile
+        var values = new HashSet<BoardValue>();
+        for (var board : descriptors.keySet()) {
+            populateBoardValues(from, from.getPlayer(), values, board);
+        }
+        CompletableFuture.runAsync(() -> {
+            synchronized (getUpdateLock(from.getUniqueId())) {
+                if (owner != null && !values.isEmpty()) storage.updateEntry(owner, values);
+                to.getLeaderboardEntries().putAll(loadEntries(to));
+            }
+        });
+    }
+
+    public CompletableFuture<Void> removeProfile(UUID uuid, UUID profile) {
+        return CompletableFuture.runAsync(() -> {
+            synchronized (getUpdateLock(uuid)) {
+                storage.removeEntries(uuid, profile);
+            }
+        });
+    }
+
+    // Null if the active profile has been deleted
+    private @Nullable BoardOwner getOwner(AuroraUser user) {
+        var profile = user.getProfile();
+        var provider = Aurora.getUserManager().getProfileProvider();
+        if (profile == null || provider == null) return new BoardOwner(user.getUniqueId(), profile, null);
+        return provider.isDeleted(profile) ? null : new BoardOwner(user.getUniqueId(), profile, provider.getName(profile));
     }
 
     public @Nullable LbDescriptor getBoardDescriptor(String board) {
@@ -194,12 +236,14 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
 
     public CompletableFuture<Void> bulkUpdateUsers(Map<UUID, Collection<String>> data) {
         return CompletableFuture.runAsync(() -> {
-            var toUpdate = new HashMap<UUID, Set<BoardValue>>(data.size());
+            var toUpdate = new HashMap<BoardOwner, Set<BoardValue>>(data.size());
             for (var entry : data.entrySet()) {
                 var user = Aurora.getUserManager().getUser(entry.getKey());
                 if (user == null || !user.isLoaded()) {
                     continue;
                 }
+                var owner = getOwner(user);
+                if (owner == null) continue;
                 var player = user.getPlayer();
 
                 var values = new HashSet<BoardValue>(entry.getValue().size());
@@ -209,7 +253,7 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
                 }
 
                 if (!values.isEmpty()) {
-                    toUpdate.put(entry.getKey(), values);
+                    toUpdate.put(owner, values);
                 }
             }
             if (!toUpdate.isEmpty()) {
@@ -237,6 +281,8 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
     public CompletableFuture<Void> updateUser(AuroraUser user, Collection<String> updateBoards) {
         return CompletableFuture.runAsync(() -> {
             synchronized (getUpdateLock(user.getUniqueId())) {
+                var owner = getOwner(user);
+                if (owner == null) return;
                 var player = user.getPlayer();
                 var toUpdate = new HashSet<BoardValue>(updateBoards.isEmpty() ? descriptors.keySet().size() : updateBoards.size());
 
@@ -245,7 +291,7 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
                 }
 
                 if (!toUpdate.isEmpty()) {
-                    storage.updateEntry(user.getUniqueId(), toUpdate);
+                    storage.updateEntry(owner, toUpdate);
                 }
             }
         });
@@ -259,6 +305,8 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
      */
     public CompletableFuture<Void> updateUser(AuroraUser user, String... updateBoards) {
         var player = user.getPlayer();
+        var owner = getOwner(user);
+        if (owner == null) return CompletableFuture.completedFuture(null);
 
         for (var board : updateBoards.length == 0 ? descriptors.keySet() : Arrays.asList(updateBoards)) {
             if (player != null && player.hasPermission("aurora.leaderboard.prevent." + board)) {
@@ -270,7 +318,7 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
                 if (entries.containsKey(board)) {
                     entries.get(board).setValue(value);
                 } else {
-                    entries.put(board, new LbEntry(user.getUniqueId(), player.getName(), board, value, 0));
+                    entries.put(board, new LbEntry(user.getUniqueId(), player.getName(), board, value, 0, owner.profile(), owner.profileName()));
                 }
             }
         }

@@ -29,13 +29,15 @@ public final class Sessions {
     private final OfflineCopies offline;
     private final Saving saving;
     private final UserEvents events;
+    private final Profiles profiles;
 
-    public Sessions(UserState state, Edits edits, OfflineCopies offline, Saving saving, UserEvents events) {
+    public Sessions(UserState state, Edits edits, OfflineCopies offline, Saving saving, UserEvents events, Profiles profiles) {
         this.state = state;
         this.edits = edits;
         this.offline = offline;
         this.saving = saving;
         this.events = events;
+        this.profiles = profiles;
     }
 
     public boolean isUserCached(UUID uuid) {
@@ -51,7 +53,7 @@ public final class Sessions {
         // loaded user into cache after the getIfPresent check here.
         // This computeIfAbsent instead if put will hopefully prevent that
         return state.cache.asMap().computeIfAbsent(uuid, (key) -> {
-            var fakeUser = new AuroraUser(key, false);
+            var fakeUser = new InternalUser(key, false);
             fakeUser.initData(null, state.dataHolders);
             Aurora.logger().debug("Created fake user " + key + " in cache");
             return fakeUser;
@@ -139,15 +141,16 @@ public final class Sessions {
             onLoadFailed(uuid, attempt);
             return;
         }
+        user = profiles.selectProfileOnJoin(user);
 
         var lbm = Aurora.getExpansionManager().getExpansion(LeaderboardExpansion.class);
         if (maybeUser != null) {
-            lbm.loadUser(uuid).thenAcceptAsync(maybeUser.getLeaderboardEntries()::putAll);
-            maybeUser.loadFromUser(user);
+            lbm.loadUser(user).thenAcceptAsync(maybeUser.getLeaderboardEntries()::putAll);
+            UserProfiles.of(user).replaceCurrent(maybeUser);
             user = maybeUser;
             Aurora.logger().debug("Updated user " + uuid + " in cache");
         } else {
-            lbm.loadUser(uuid).thenAcceptAsync(user.getLeaderboardEntries()::putAll);
+            lbm.loadUser(user).thenAcceptAsync(user.getLeaderboardEntries()::putAll);
             state.cache.put(uuid, user);
             Aurora.logger().debug("Loaded user " + uuid + " into cache");
         }
@@ -199,11 +202,17 @@ public final class Sessions {
         state.unsavedQuits.remove(uuid);
         var oldUser = state.cache.getIfPresent(uuid);
         if (oldUser != null && oldUser.isLoaded()) {
-            // So nothing still holding the old object saves it
-            oldUser.setLoaded(false);
+            // Prevents stale references from being saved
+            var oldProfiles = UserProfiles.of(oldUser);
+            oldProfiles.getUsers().forEach(user -> user.setLoaded(false));
             state.cache.invalidate(uuid);
-            var newUser = new AuroraUser(uuid, true);
+            var newUser = new InternalUser(uuid, true);
             newUser.initData(new YamlConfiguration(), state.dataHolders);
+            // Keep the active profile
+            if (oldUser.getProfile() != null) {
+                newUser = newUser.getProfiles().switchTo(oldUser.getProfile(), oldProfiles.getLegacy(),
+                        Aurora.getLibConfig().getProfiles().getSharedData());
+            }
             state.cache.put(uuid, newUser);
             state.storage.purgeUser(uuid);
             events.callEvents(uuid, new AuroraUserUnloadedEvent(oldUser), new AuroraUserLoadedEvent(newUser));

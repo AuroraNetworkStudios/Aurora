@@ -4,12 +4,14 @@ import gg.auroramc.aurora.Aurora;
 import gg.auroramc.aurora.api.message.Text;
 import gg.auroramc.aurora.api.user.storage.SaveReason;
 import gg.auroramc.aurora.api.user.storage.UserStorage;
+import gg.auroramc.aurora.internal.expansions.leaderboard.LeaderboardExpansion;
 import gg.auroramc.aurora.internal.user.*;
 import gg.auroramc.aurora.internal.user.migration.StorageMigrator;
 import gg.auroramc.aurora.internal.user.storage.LatencyMeasure;
 import gg.auroramc.aurora.internal.user.storage.YamlStorage;
 import gg.auroramc.aurora.internal.user.storage.sql.MySqlStorage;
 import lombok.Getter;
+import org.jetbrains.annotations.Nullable;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
@@ -37,6 +39,7 @@ public class UserManager implements Listener {
     private final OfflineCopies offline;
     private final Edits edits;
     private final Saving saving;
+    private final Profiles profiles;
     private final Sessions sessions;
     @Getter
     private final LatencyMeasure loadLatencyMeasure = new LatencyMeasure();
@@ -51,7 +54,8 @@ public class UserManager implements Listener {
         edits = new Edits(state, offline);
         var events = new UserEvents(state);
         saving = new Saving(state, edits, events);
-        sessions = new Sessions(state, edits, offline, saving, events);
+        profiles = new Profiles(state, events);
+        sessions = new Sessions(state, edits, offline, saving, events, profiles);
 
         Bukkit.getPluginManager().registerEvents(this, Aurora.getInstance());
         Bukkit.getOnlinePlayers().forEach(sessions::joinedEarly);
@@ -88,6 +92,53 @@ public class UserManager implements Listener {
 
     public <T extends UserDataHolder> void registerUserDataHolder(Class<T> clazz) {
         state.getDataHolders().add(clazz);
+    }
+
+    /**
+     * Sets the profile provider.
+     *
+     * @param provider the profile provider
+     */
+    public void setProfileProvider(ProfileProvider provider) {
+        profiles.setProvider(provider);
+    }
+
+    /**
+     * @return the profile provider, or null if none is set
+     */
+    @Nullable
+    public ProfileProvider getProfileProvider() {
+        return profiles.getProvider();
+    }
+
+    /**
+     * Switches an online player to another profile. All profiles are loaded on join, so the new {@link AuroraUser} is
+     * available as soon as this method returns. The unloaded event is called for the previous user and the loaded event
+     * for the new one.
+     * <p>
+     * Does nothing if the profile is already active or the player's data is still loading. In the latter case the
+     * profile is determined by {@link ProfileProvider#getActiveProfile} once loading finishes, so it must return the new
+     * profile before this method is called.
+     *
+     * @param player  the player's uuid
+     * @param profile the profile id
+     */
+    public void switchProfile(UUID player, UUID profile) {
+        profiles.switchProfile(player, profile);
+    }
+
+    /**
+     * Removes a deleted profile from the leaderboards. Its user data is also removed if {@code delete-data-with-profile}
+     * is enabled, for offline players on their next join. {@link ProfileProvider#isDeleted} must return true for the
+     * profile before this method is called.
+     *
+     * @param player  the player's uuid
+     * @param profile the profile id
+     * @return a future that completes when the leaderboard entries are removed
+     */
+    public CompletableFuture<Void> removeProfile(UUID player, UUID profile) {
+        profiles.removeProfile(player, profile);
+        return Aurora.getExpansionManager().getExpansion(LeaderboardExpansion.class).removeProfile(player, profile);
     }
 
     /**

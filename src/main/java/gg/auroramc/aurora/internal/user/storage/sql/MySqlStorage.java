@@ -7,6 +7,8 @@ import gg.auroramc.aurora.api.user.AuroraUser;
 import gg.auroramc.aurora.api.user.UserDataHolder;
 import gg.auroramc.aurora.api.user.storage.SaveReason;
 import gg.auroramc.aurora.api.user.storage.UserStorage;
+import gg.auroramc.aurora.internal.user.InternalUser;
+import gg.auroramc.aurora.internal.user.UserProfiles;
 import lombok.SneakyThrows;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -106,7 +108,7 @@ public class MySqlStorage implements UserStorage {
         try (Connection connection = connection()) {
             return loadUserForReal(connection, uuid, dataHolders);
         } catch (Exception e) {
-            return createEmptyUser(uuid, dataHolders, false);
+            return notLoaded(uuid, dataHolders);
         }
     }
 
@@ -147,7 +149,7 @@ public class MySqlStorage implements UserStorage {
             } catch (Exception e) {
                 // The handler has to hear about it, otherwise they would stay unloaded for the whole session
                 Aurora.logger().severe("Failed to load user data for player: " + uuid + " error: " + e.getMessage());
-                if (!handled.get()) handler.accept(createEmptyUser(uuid, dataHolders, false));
+                if (!handled.get()) handler.accept(notLoaded(uuid, dataHolders));
             }
         }, networkLatency, TimeUnit.MILLISECONDS);
     }
@@ -160,29 +162,27 @@ public class MySqlStorage implements UserStorage {
             statement.setString(1, uuid.toString());
 
             try (ResultSet resultSet = statement.executeQuery()) {
-                if (!resultSet.next()) {
-                    return createEmptyUser(uuid, dataHolders, true);
-                }
-
-                var user = new AuroraUser(uuid);
                 var config = new YamlConfiguration();
+                var profiles = new HashMap<UUID, YamlConfiguration>();
 
-                do {
+                while (resultSet.next()) {
+                    String profile = resultSet.getString("profile");
                     String holder = resultSet.getString("holder");
                     String rawYaml = resultSet.getString("data");
                     var section = new YamlConfiguration();
                     section.loadFromString(rawYaml);
-                    config.set(holder, section);
-                } while (resultSet.next());
+                    var data = profile.isEmpty() ? config : profiles.computeIfAbsent(UUID.fromString(profile), id -> new YamlConfiguration());
+                    data.set(holder, section);
+                }
 
-                user.initData(config, dataHolders);
+                var user = UserProfiles.load(uuid, config, profiles, dataHolders, Aurora.getLibConfig().getProfiles().getSharedData());
                 final var end = System.nanoTime();
                 Aurora.getUserManager().getLoadLatencyMeasure().addLatency(end - start);
                 return user;
             }
         } catch (Exception e) {
             Aurora.logger().severe("Failed to load user data for player: " + uuid + " error: " + e.getMessage());
-            return createEmptyUser(uuid, dataHolders, false);
+            return notLoaded(uuid, dataHolders);
         }
     }
 
@@ -193,39 +193,107 @@ public class MySqlStorage implements UserStorage {
 
     @Override
     public PendingSave prepareSave(AuroraUser user, SaveReason reason) {
-        var uuid = user.getUniqueId();
-        // Holder id to its data
-        var rows = new LinkedHashMap<String, String>();
         var taken = new ArrayList<UserDataHolder>();
+        PlayerRows rows;
         try {
-            synchronized (user.getSerializeLock()) {
-                for (var holder : user.getDataHolders()) {
-                    // Before serializing it, so a change made meanwhile marks it again and is saved next time
-                    if (!holder.clearDirty()) continue;
-                    taken.add(holder);
-                    var data = new YamlConfiguration();
-                    holder.serializeInto(data);
-                    rows.put(holder.getId().toString(), data.saveToString());
-                }
-            }
+            rows = takeRows(user, taken);
         } catch (Exception e) {
             taken.forEach(holder -> holder.setDirty(true));
-            Aurora.logger().severe("Failed to save user data for player: " + uuid + " error: " + e);
+            Aurora.logger().severe("Failed to save user data for player: " + user.getUniqueId() + " error: " + e);
             return () -> false;
         }
         return () -> {
-            if (write(uuid, rows, reason)) return true;
+            if (write(rows, reason)) {
+                rows.profiles().saved(rows.removed(), rows.claimedBy());
+                return true;
+            }
             taken.forEach(holder -> holder.setDirty(true));
             return false;
         };
     }
 
+    private record Row(String profile, String holder, String data) {
+    }
+
+    // Pending changes of a player across all profiles
+    private record PlayerRows(UserProfiles profiles, List<Row> rows, Set<UUID> removed, UUID claimedBy) {
+    }
+
+    // Collects the dirty holders into taken, which must be marked dirty again if the save fails
+    private PlayerRows takeRows(AuroraUser user, List<UserDataHolder> taken) {
+        var profiles = UserProfiles.of(user);
+        var removed = profiles.getRemoved();
+        var claimedBy = profiles.getClaimedBy();
+        var rows = new ArrayList<Row>();
+        for (var profileUser : profiles.getUsers()) {
+            var profile = profileUser.getProfile() == null ? "" : profileUser.getProfile().toString();
+            synchronized (profileUser.getSerializeLock()) {
+                for (var holder : profileUser.getDataHolders()) {
+                    // Before serializing it, so a change made meanwhile marks it again and is saved next time
+                    if (!holder.clearDirty()) continue;
+                    taken.add(holder);
+                    var data = new YamlConfiguration();
+                    holder.serializeInto(data);
+                    rows.add(new Row(profile, holder.getId().toString(), data.saveToString()));
+                }
+            }
+        }
+        return new PlayerRows(profiles, rows, removed, claimedBy);
+    }
+
+    private void writeRows(PlayerRows player, Connection connection) throws SQLException {
+        var uuid = player.profiles().getUniqueId();
+        if (player.claimedBy() != null) claimRows(uuid, player.claimedBy(), connection);
+        if (!player.removed().isEmpty()) removeProfiles(uuid, player.removed(), connection);
+        if (player.rows().isEmpty()) return;
+
+        String saveQuery = "INSERT INTO " + tableName + " (player_uuid, profile, holder, data) VALUES (?, ?, ?, ?) " +
+                "ON DUPLICATE KEY UPDATE data=?;";
+
+        try (PreparedStatement statement = connection.prepareStatement(saveQuery)) {
+            for (var row : player.rows()) {
+                statement.setString(1, uuid.toString());
+                statement.setString(2, row.profile());
+                statement.setString(3, row.holder());
+                statement.setString(4, row.data());
+                statement.setString(5, row.data());
+                statement.addBatch();
+            }
+            statement.executeBatch();
+        }
+    }
+
+    // Assigns all rows saved without a profile to the given profile, including data of plugins that aren't installed.
+    // Shared data is written again in the same transaction.
+    private void claimRows(UUID uuid, UUID profile, Connection connection) throws SQLException {
+        String claimQuery = "UPDATE IGNORE " + tableName + " SET profile=? WHERE player_uuid=? AND profile='';";
+
+        try (PreparedStatement statement = connection.prepareStatement(claimQuery)) {
+            statement.setString(1, profile.toString());
+            statement.setString(2, uuid.toString());
+            statement.executeUpdate();
+        }
+    }
+
+    private void removeProfiles(UUID uuid, Set<UUID> profiles, Connection connection) throws SQLException {
+        String deleteQuery = "DELETE FROM " + tableName + " WHERE player_uuid=? AND profile=?;";
+
+        try (PreparedStatement statement = connection.prepareStatement(deleteQuery)) {
+            for (var profile : profiles) {
+                statement.setString(1, uuid.toString());
+                statement.setString(2, profile.toString());
+                statement.addBatch();
+            }
+            statement.executeBatch();
+        }
+    }
+
     private static final int WRITE_ATTEMPTS = 3;
 
-    private boolean write(UUID uuid, Map<String, String> rows, SaveReason reason) {
+    private boolean write(PlayerRows rows, SaveReason reason) {
         for (int attempt = 1; ; attempt++) {
             try {
-                writeOnce(uuid, rows, reason);
+                writeOnce(rows, reason);
                 return true;
             } catch (Exception e) {
                 // Saves of different players at the same time can deadlock in MySQL, it asks to just try again
@@ -233,36 +301,24 @@ public class MySqlStorage implements UserStorage {
                     sleepQuietly(20L * attempt);
                     continue;
                 }
-                Aurora.logger().severe("Failed to save user data for player: " + uuid + " error: " + e);
+                Aurora.logger().severe("Failed to save user data for player: " + rows.profiles().getUniqueId() + " error: " + e);
                 return false;
             }
         }
     }
 
-    private void writeOnce(UUID uuid, Map<String, String> rows, SaveReason reason) throws SQLException {
-        String saveQuery = "INSERT INTO " + tableName + " (player_uuid, holder, data) VALUES (?, ?, ?) " +
-                "ON DUPLICATE KEY UPDATE data=?;";
-
+    private void writeOnce(PlayerRows rows, SaveReason reason) throws SQLException {
         final var start = System.nanoTime();
         try (Connection connection = connection()) {
             connection.setAutoCommit(false);
             try {
-                try (PreparedStatement statement = connection.prepareStatement(saveQuery)) {
-                    for (var row : rows.entrySet()) {
-                        statement.setString(1, uuid.toString());
-                        statement.setString(2, row.getKey());
-                        statement.setString(3, row.getValue());
-                        statement.setString(4, row.getValue());
-                        statement.addBatch();
-                    }
-                    statement.executeBatch();
-                }
+                writeRows(rows, connection);
 
                 final var end = System.nanoTime();
                 Aurora.getUserManager().getSaveLatencyMeasure().addLatency(end - start);
 
                 if (reason == SaveReason.QUIT) {
-                    removeSyncFlag(uuid, connection);
+                    removeSyncFlag(rows.profiles().getUniqueId(), connection);
                 }
 
                 connection.commit();
@@ -297,48 +353,16 @@ public class MySqlStorage implements UserStorage {
 
     @Override
     public int bulkSaveUsers(List<AuroraUser> users, SaveReason reason) {
-        String saveQuery = "INSERT INTO " + tableName + " (player_uuid, holder, data) VALUES (?, ?, ?) " +
-                "ON DUPLICATE KEY UPDATE data=?;";
-
         // Marked again if the save fails
         var taken = new ArrayList<UserDataHolder>();
+        var saved = new ArrayList<PlayerRows>();
         try (Connection connection = connection()) {
             connection.setAutoCommit(false);
 
-            final int BATCH_SIZE = 100;
-            int batchCount = 0;
-
-            try (PreparedStatement statement = connection.prepareStatement(saveQuery)) {
-                for (var user : users) {
-                    var uuid = user.getUniqueId();
-                    synchronized (user.getSerializeLock()) {
-                        for (var holder : user.getDataHolders()) {
-                            if (!holder.clearDirty()) continue;
-                            taken.add(holder);
-                            var data = new YamlConfiguration();
-                            holder.serializeInto(data);
-                            var serializedData = data.saveToString();
-
-                            statement.setString(1, uuid.toString());
-                            statement.setString(2, holder.getId().toString());
-                            statement.setString(3, serializedData);
-                            statement.setString(4, serializedData);
-                            statement.addBatch();
-
-                            batchCount++;
-
-                            if (batchCount >= BATCH_SIZE) {
-                                statement.executeBatch();
-                                statement.clearBatch();
-                                batchCount = 0;
-                            }
-                        }
-                    }
-                }
-
-                if (batchCount > 0) {
-                    statement.executeBatch();
-                }
+            for (var user : users) {
+                var rows = takeRows(user, taken);
+                writeRows(rows, connection);
+                saved.add(rows);
             }
 
             if (reason == SaveReason.QUIT) {
@@ -354,6 +378,7 @@ public class MySqlStorage implements UserStorage {
             }
 
             connection.commit();
+            saved.forEach(rows -> rows.profiles().saved(rows.removed(), rows.claimedBy()));
             return users.size();
         } catch (Exception e) {
             taken.forEach(holder -> holder.setDirty(true));
@@ -454,6 +479,11 @@ public class MySqlStorage implements UserStorage {
                     statement.execute(schema);
                 }
             }
+            addProfiles(connection, tableName, "ADD COLUMN profile VARCHAR(36) NOT NULL DEFAULT '' AFTER player_uuid, "
+                    + "DROP INDEX unique_player_holder, ADD UNIQUE KEY unique_player_profile_holder (player_uuid, profile, holder)");
+            addProfiles(connection, LEADERBOARD_TABLE, "ADD COLUMN profile VARCHAR(36) NOT NULL DEFAULT '', "
+                    + "ADD COLUMN profile_name VARCHAR(255), DROP INDEX unique_player_board, "
+                    + "ADD UNIQUE KEY unique_player_profile_board (player_uuid, profile, board)");
             try {
                 convertToUtf8mb4(connection);
             } catch (SQLException e) {
@@ -463,6 +493,28 @@ public class MySqlStorage implements UserStorage {
                         + tableName + ", " + syncTableName + " and " + LEADERBOARD_TABLE + ". Error: " + e.getMessage());
             }
             removeOldSyncFlags(connection);
+        }
+    }
+
+    // Migrates tables without profile columns
+    private void addProfiles(Connection connection, String table, String changes) throws SQLException {
+        if (hasProfiles(connection, table)) return;
+        Aurora.logger().info("Adding profiles to the table " + table + ", this happens once and can take a while on big tables...");
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE `" + table + "` " + changes);
+        } catch (SQLException e) {
+            // Another server may have migrated the table concurrently
+            if (!hasProfiles(connection, table)) throw e;
+        }
+    }
+
+    private boolean hasProfiles(Connection connection, String table) throws SQLException {
+        String query = "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'profile'";
+        try (PreparedStatement ps = connection.prepareStatement(query)) {
+            ps.setString(1, table);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 
@@ -497,8 +549,8 @@ public class MySqlStorage implements UserStorage {
         }
     }
 
-    private AuroraUser createEmptyUser(UUID uuid, Set<Class<? extends UserDataHolder>> dataHolders, boolean markAsLoaded) {
-        var user = new AuroraUser(uuid, markAsLoaded);
+    private AuroraUser notLoaded(UUID uuid, Set<Class<? extends UserDataHolder>> dataHolders) {
+        var user = new InternalUser(uuid, false);
         user.initData(null, dataHolders);
         return user;
     }

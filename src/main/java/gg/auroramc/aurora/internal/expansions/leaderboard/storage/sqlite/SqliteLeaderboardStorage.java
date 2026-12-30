@@ -4,9 +4,11 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import gg.auroramc.aurora.Aurora;
 import gg.auroramc.aurora.api.leaderboard.LbEntry;
+import gg.auroramc.aurora.internal.expansions.leaderboard.storage.BoardOwner;
 import gg.auroramc.aurora.internal.expansions.leaderboard.storage.BoardValue;
 import gg.auroramc.aurora.internal.expansions.leaderboard.storage.LeaderboardStorage;
 import org.bukkit.Bukkit;
+import org.jetbrains.annotations.Nullable;
 
 import java.sql.*;
 import java.util.*;
@@ -17,12 +19,14 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
     private final static String table = """
                     CREATE TABLE IF NOT EXISTS aurora_leaderboard
                     (
-                        id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                        player_uuid VARCHAR(36) NOT NULL,
-                        name        VARCHAR(50) NOT NULL,
-                        board       VARCHAR(50) NOT NULL,
-                        value       DOUBLE DEFAULT 0.0,
-                        UNIQUE (player_uuid, board)
+                        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                        player_uuid  VARCHAR(36) NOT NULL,
+                        name         VARCHAR(50) NOT NULL,
+                        board        VARCHAR(50) NOT NULL,
+                        value        DOUBLE DEFAULT 0.0,
+                        profile      VARCHAR(36) NOT NULL DEFAULT '',
+                        profile_name VARCHAR(255),
+                        UNIQUE (player_uuid, profile, board)
                     );
             """;
 
@@ -48,11 +52,34 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
             stmt.executeUpdate("PRAGMA synchronous = NORMAL;");
             stmt.executeUpdate("PRAGMA journal_size_limit = 6144000;");
             stmt.executeUpdate(table);
+            addProfiles(conn);
             for (String index : indexes) {
                 createIndexIfNotExists(conn, index);
             }
         } catch (SQLException e) {
             e.printStackTrace();
+        }
+    }
+
+    // Migrates tables without profile columns. SQLite can't alter unique constraints, so the table is recreated.
+    private void addProfiles(Connection conn) throws SQLException {
+        try (Statement stmt = conn.createStatement()) {
+            try (ResultSet rs = stmt.executeQuery("SELECT 1 FROM pragma_table_info('aurora_leaderboard') WHERE name = 'profile'")) {
+                if (rs.next()) return;
+            }
+            conn.setAutoCommit(false);
+            try {
+                stmt.executeUpdate("ALTER TABLE aurora_leaderboard RENAME TO aurora_leaderboard_old");
+                stmt.executeUpdate(table);
+                stmt.executeUpdate("INSERT INTO aurora_leaderboard (player_uuid, name, board, value) SELECT player_uuid, name, board, value FROM aurora_leaderboard_old");
+                stmt.executeUpdate("DROP TABLE aurora_leaderboard_old");
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
         }
     }
 
@@ -89,7 +116,7 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
     @Override
     public List<LbEntry> getTopEntries(String board, int limit) {
         List<LbEntry> entries = new ArrayList<>();
-        String query = "SELECT player_uuid, name, board, value, " +
+        String query = "SELECT player_uuid, name, board, value, profile, profile_name, " +
                 "RANK() OVER (ORDER BY value DESC) as position " +
                 "FROM aurora_leaderboard WHERE board = ? " +
                 "ORDER BY value DESC LIMIT ?";
@@ -107,7 +134,8 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
                 double value = rs.getDouble("value");
                 long position = rs.getLong("position");
 
-                entries.add(new LbEntry(uuid, name, boardName, value, position));
+                entries.add(new LbEntry(uuid, name, boardName, value, position,
+                        BoardOwner.fromColumn(rs.getString("profile")), rs.getString("profile_name")));
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -117,7 +145,7 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
     }
 
     @Override
-    public Map<String, LbEntry> getPlayerEntries(UUID uuid) {
+    public Map<String, LbEntry> getPlayerEntries(UUID uuid, @Nullable UUID profile) {
         Map<String, LbEntry> entries = new HashMap<>();
 
         String query = """
@@ -127,19 +155,21 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
                             name,
                             board,
                             value,
+                            profile,
+                            profile_name,
                             RANK() OVER (PARTITION BY board ORDER BY value DESC) as position
                         FROM aurora_leaderboard
                     )
-                    SELECT player_uuid, name, board, value, position
+                    SELECT player_uuid, name, board, value, profile, profile_name, position
                     FROM RankedEntries
-                    WHERE player_uuid = ?
+                    WHERE player_uuid = ? AND profile = ?
                 """;
 
         try (Connection conn = connection();
              PreparedStatement ps = conn.prepareStatement(query)) {
 
-            // Bind the player UUID to the prepared statement
             ps.setString(1, uuid.toString());
+            ps.setString(2, BoardOwner.toColumn(profile));
 
             ResultSet rs = ps.executeQuery();
             while (rs.next()) {
@@ -148,7 +178,8 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
                 double value = rs.getDouble("value");
                 long position = rs.getLong("position");
 
-                entries.put(boardName, new LbEntry(uuid, name, boardName, value, position));
+                entries.put(boardName, new LbEntry(uuid, name, boardName, value, position,
+                        BoardOwner.fromColumn(rs.getString("profile")), rs.getString("profile_name")));
             }
         } catch (SQLException e) {
             e.printStackTrace();
@@ -189,22 +220,18 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
     }
 
     @Override
-    public void updateEntry(UUID uuid, Set<BoardValue> values) {
-        String query = "INSERT INTO aurora_leaderboard (player_uuid, name, board, value) " +
-                "VALUES (?, ?, ?, ?) ON CONFLICT(player_uuid, board) DO UPDATE SET value = ?, name = ?";
+    public void updateEntry(BoardOwner owner, Set<BoardValue> values) {
+        String query = "INSERT INTO aurora_leaderboard (player_uuid, name, board, value, profile, profile_name) " +
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(player_uuid, profile, board) " +
+                "DO UPDATE SET value = ?, name = ?, profile_name = COALESCE(?, profile_name)";
 
         try (Connection conn = connection();
              PreparedStatement ps = conn.prepareStatement(query)) {
 
-            var name = Bukkit.getOfflinePlayer(uuid).getName();
+            var name = Bukkit.getOfflinePlayer(owner.player()).getName();
 
             for (BoardValue boardValue : values) {
-                ps.setString(1, uuid.toString());
-                ps.setString(2, name);
-                ps.setString(3, boardValue.board());
-                ps.setDouble(4, boardValue.value());
-                ps.setDouble(5, boardValue.value());
-                ps.setString(6, name);
+                bind(ps, owner, name, boardValue);
                 ps.addBatch();
             }
 
@@ -216,9 +243,10 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
     }
 
     @Override
-    public void bulkUpdateEntries(Map<UUID, Set<BoardValue>> values) {
-        String query = "INSERT INTO aurora_leaderboard (player_uuid, name, board, value) " +
-                "VALUES (?, ?, ?, ?) ON CONFLICT(player_uuid, board) DO UPDATE SET value = ?, name = ?";
+    public void bulkUpdateEntries(Map<BoardOwner, Set<BoardValue>> values) {
+        String query = "INSERT INTO aurora_leaderboard (player_uuid, name, board, value, profile, profile_name) " +
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(player_uuid, profile, board) " +
+                "DO UPDATE SET value = ?, name = ?, profile_name = COALESCE(?, profile_name)";
 
         final int BATCH_SIZE = 50;
         int batchCount = 0;
@@ -226,16 +254,11 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
         try (Connection conn = connection();
              PreparedStatement ps = conn.prepareStatement(query)) {
 
-            for (Map.Entry<UUID, Set<BoardValue>> entry : values.entrySet()) {
-                var name = Bukkit.getOfflinePlayer(entry.getKey()).getName();
+            for (Map.Entry<BoardOwner, Set<BoardValue>> entry : values.entrySet()) {
+                var name = Bukkit.getOfflinePlayer(entry.getKey().player()).getName();
 
                 for (BoardValue boardValue : entry.getValue()) {
-                    ps.setString(1, entry.getKey().toString());
-                    ps.setString(2, name);
-                    ps.setString(3, boardValue.board());
-                    ps.setDouble(4, boardValue.value());
-                    ps.setDouble(5, boardValue.value());
-                    ps.setString(6, name);
+                    bind(ps, entry.getKey(), name, boardValue);
                     ps.addBatch();
 
                     batchCount++;
@@ -254,6 +277,53 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
             }
         } catch (SQLException e) {
             e.printStackTrace();
+        }
+    }
+
+    private static void bind(PreparedStatement ps, BoardOwner owner, String name, BoardValue boardValue) throws SQLException {
+        ps.setString(1, owner.player().toString());
+        ps.setString(2, name);
+        ps.setString(3, boardValue.board());
+        ps.setDouble(4, boardValue.value());
+        ps.setString(5, BoardOwner.toColumn(owner.profile()));
+        ps.setString(6, owner.profileName());
+        ps.setDouble(7, boardValue.value());
+        ps.setString(8, name);
+        ps.setString(9, owner.profileName());
+    }
+
+    @Override
+    public void claimEntries(UUID uuid, UUID profile) {
+        String claim = "UPDATE OR IGNORE aurora_leaderboard SET profile = ? WHERE player_uuid = ? AND profile = ''";
+
+        try (Connection conn = connection()) {
+            try (PreparedStatement ps = conn.prepareStatement(claim)) {
+                ps.setString(1, profile.toString());
+                ps.setString(2, uuid.toString());
+                ps.executeUpdate();
+            }
+            // Remove leftovers of boards where the profile already has an entry
+            delete(conn, uuid, null);
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    @Override
+    public void removeEntries(UUID uuid, UUID profile) {
+        try (Connection conn = connection()) {
+            delete(conn, uuid, profile);
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static void delete(Connection conn, UUID uuid, @Nullable UUID profile) throws SQLException {
+        String query = "DELETE FROM aurora_leaderboard WHERE player_uuid = ? AND profile = ?";
+        try (PreparedStatement ps = conn.prepareStatement(query)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, BoardOwner.toColumn(profile));
+            ps.executeUpdate();
         }
     }
 

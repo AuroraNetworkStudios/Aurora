@@ -9,6 +9,7 @@ import gg.auroramc.aurora.api.menu.Requirement;
 import gg.auroramc.aurora.api.placeholder.PlaceholderHandler;
 import gg.auroramc.aurora.internal.placeholder.PlaceholderHandlerRegistry;
 import gg.auroramc.aurora.api.user.AuroraUser;
+import gg.auroramc.aurora.api.user.ProfileProvider;
 import gg.auroramc.aurora.api.user.UserManager;
 import gg.auroramc.aurora.api.economy.EconomyProvider;
 import gg.auroramc.aurora.api.leaderboard.Leaderboards;
@@ -60,6 +61,16 @@ public class AuroraAPI {
      */
     public static UserManager getUserManager() {
         return Aurora.getUserManager();
+    }
+
+    /**
+     * Registers the profile provider. Once set, user data is stored separately for each profile.
+     *
+     * @param provider the profile provider
+     * @see ProfileProvider
+     */
+    public static void setProfileProvider(ProfileProvider provider) {
+        Aurora.getUserManager().setProfileProvider(provider);
     }
 
     /**

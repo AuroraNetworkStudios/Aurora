@@ -14,6 +14,7 @@ It provides the following utilities:
 - inventory menu/gui builder with premade configs
 - user data management via file or mysql (mysql can sync between servers as well)
 - builtin user metadata store with placeholder support
+- separate user data for every profile of a player, for any profile plugin that sets a `ProfileProvider`
 - economy expansion with builtin providers (CMI, EssentialsX, Vault)
 - placeholder expansion to interact with PAPI
 - configurable number formatting

@@ -56,6 +56,15 @@ block-tracker:
 leaderboards:
   empty-placeholder: "---"
 
+# Profile plugin support. Each profile has its own data (stash, meta, quests, collections, etc.)
+profiles:
+  # Data shared between all profiles of a player, using the keys from the userdata files. aurora/localization is the language.
+  # Changing this does not migrate existing profile data
+  shared-data:
+    - "aurora/localization"
+  # Whether to delete the data of deleted profiles. For offline players, it is deleted on their next join
+  delete-data-with-profile: true
+
 # Use "auto-detect" to automatically detect the economy provider. Otherwise use the plugin name you want.
 # Supported plugins: Vault, Essentials, CMI, PlayerPoints, ExcellentEconomy, CoinsEngine, EcoBits, EliteMobs
 # Changing this requires a full restart
@@ -110,4 +119,4 @@ item-resolver-priorities:
 aurora-items:
   enable-id-resolver: true
 
-config-version: 18
+config-version: 19

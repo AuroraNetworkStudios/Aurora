@@ -12,6 +12,7 @@ public class PlaceholderExpansion implements AuroraExpansion {
         PlaceholderHandlerRegistry.addHandler(new MetaHandler());
         PlaceholderHandlerRegistry.addHandler(new ColorHandler());
         PlaceholderHandlerRegistry.addHandler(new LangHandler());
+        PlaceholderHandlerRegistry.addHandler(new ProfileHandler());
 
         if (DependencyManager.hasDep(Dep.WORLDGUARD)) {
             PlaceholderHandlerRegistry.addHandler(new InRegionHandler());
