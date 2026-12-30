@@ -15,7 +15,7 @@ public class LbEntry {
     private double value;
     private long position;
     /**
-     * The player's profile this is the value of, null without a profile plugin.
+     * The profile this entry belongs to, or null if the player has no profile.
      */
     @Nullable
     private final UUID profile;

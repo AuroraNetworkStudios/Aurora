@@ -11,7 +11,7 @@ import gg.auroramc.aurora.internal.expansions.leaderboard.storage.BoardOwner;
 import gg.auroramc.aurora.internal.expansions.leaderboard.storage.BoardValue;
 import gg.auroramc.aurora.internal.expansions.leaderboard.storage.LeaderboardStorage;
 import gg.auroramc.aurora.internal.placeholder.PlaceholderHandlerRegistry;
-import gg.auroramc.aurora.internal.user.UserProfilesHolder;
+import gg.auroramc.aurora.internal.user.UserProfiles;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -171,7 +171,7 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
     }
 
     /**
-     * Load the user leaderboard entries for every board, those of the profile they play.
+     * Load the user leaderboard entries of the active profile for every board.
      *
      * @param user user to load them for
      * @return a map of leaderboard entries
@@ -185,17 +185,17 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
     }
 
     private Map<String, LbEntry> loadEntries(AuroraUser user) {
-        var legacy = user.getData(UserProfilesHolder.class).getLegacy();
+        var legacy = UserProfiles.of(user).getLegacy();
         if (legacy != null) storage.claimEntries(user.getUniqueId(), legacy);
         return storage.getPlayerEntries(user.getUniqueId(), user.getProfile());
     }
 
     /**
-     * Stores the values of the profile a player leaves, and loads the entries of the one they play now.
+     * Saves the leaderboard values of the previous profile and loads the entries of the new one.
      */
     public void switchProfile(AuroraUser from, AuroraUser to) {
         var owner = getOwner(from);
-        // Now, not later on another thread: what the player has may already be from the new profile then
+        // Computed synchronously, since value mappers may read player state that changes with the profile
         var values = new HashSet<BoardValue>();
         for (var board : descriptors.keySet()) {
             populateBoardValues(from, from.getPlayer(), values, board);
@@ -216,7 +216,7 @@ public class LeaderboardExpansion implements AuroraExpansion, Leaderboards, List
         });
     }
 
-    // Null if their profile was deleted, it isn't on the boards anymore
+    // Null if the active profile has been deleted
     private @Nullable BoardOwner getOwner(AuroraUser user) {
         var profile = user.getProfile();
         var provider = Aurora.getUserManager().getProfileProvider();

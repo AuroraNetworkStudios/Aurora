@@ -5,26 +5,29 @@ import org.jetbrains.annotations.Nullable;
 import java.util.UUID;
 
 /**
- * Implement this in a plugin that gives players several profiles, so every profile has its own user data (see
- * {@link UserDataHolder}). Set it with {@link gg.auroramc.aurora.api.AuroraAPI#setProfileProvider} when your plugin is
- * enabled, before players join, and call {@link UserManager#switchProfile} whenever a player starts playing a profile.
+ * Provides player profiles from an external profile plugin. Each profile has its own user data and leaderboard entries.
  * <p>
- * The methods can be called on any thread, so answer from memory.
+ * Implementations must be registered with {@link gg.auroramc.aurora.api.AuroraAPI#setProfileProvider} before players
+ * join, and must call {@link UserManager#switchProfile} on every profile change.
+ * <p>
+ * Methods may be called from any thread and must not block.
  */
 public interface ProfileProvider {
     /**
-     * The profile an online player is playing, used when their data is loaded.
+     * Gets the active profile of an online player. Called when the player's data is loaded.
      *
-     * @return the profile's id, or null if none is loaded yet. Their data stays that of the profile they played last
-     * then, until {@link UserManager#switchProfile} is called.
+     * @param player the player's uuid
+     * @return the profile id, or null if not known yet. In that case the last active profile is used until
+     * {@link UserManager#switchProfile} is called.
      */
     @Nullable
     UUID getActiveProfile(UUID player);
 
     /**
-     * The profile that gets the data a player already had before their data was separated by profile.
+     * Gets the profile that existing user data is assigned to when a player uses profiles for the first time.
      *
-     * @return the profile's id, or null for the first one they play
+     * @param player the player's uuid
+     * @return the profile id, or null to use the first active profile
      */
     @Nullable
     default UUID getLegacyProfile(UUID player) {
@@ -32,9 +35,10 @@ public interface ProfileProvider {
     }
 
     /**
-     * The name of a profile, for placeholders and leaderboards.
+     * Gets the display name of a profile, used by placeholders and leaderboards.
      *
-     * @return its name, or null if it has none or the profile is unknown
+     * @param profile the profile id
+     * @return the profile name, or null if the profile is unknown or has no name
      */
     @Nullable
     default String getName(UUID profile) {
@@ -42,8 +46,12 @@ public interface ProfileProvider {
     }
 
     /**
-     * Whether a profile was deleted for good. Its data is removed the next time the player switches profile, if
-     * delete-data-with-profile is on in Aurora's config. Also call {@link UserManager#removeProfile} when one is deleted.
+     * Checks whether a profile has been deleted. If {@code delete-data-with-profile} is enabled (default), data of
+     * deleted profiles is permanently removed on join and on profile switch.
+     *
+     * @param profile the profile id
+     * @return true only if the profile is known to be deleted, false if it is unknown or not loaded yet
+     * @see UserManager#removeProfile
      */
     default boolean isDeleted(UUID profile) {
         return false;

@@ -26,7 +26,7 @@ public interface LeaderboardStorage {
     void bulkUpdateEntries(Map<BoardOwner, Set<BoardValue>> values);
 
     /**
-     * Gives the entries a player had before they had profiles to one of them.
+     * Assigns the entries saved without a profile to the given profile.
      */
     void claimEntries(UUID uuid, UUID profile);
 

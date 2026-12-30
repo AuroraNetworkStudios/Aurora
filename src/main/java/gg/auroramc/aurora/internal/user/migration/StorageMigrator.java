@@ -5,6 +5,7 @@ import gg.auroramc.aurora.api.user.UserManager;
 import gg.auroramc.aurora.api.user.storage.SaveReason;
 import gg.auroramc.aurora.internal.user.storage.YamlStorage;
 import gg.auroramc.aurora.internal.user.storage.sql.MySqlStorage;
+import gg.auroramc.aurora.internal.user.UserProfiles;
 import org.bukkit.Bukkit;
 
 import java.io.IOException;
@@ -50,7 +51,7 @@ public class StorageMigrator {
                             Aurora.logger().severe("Failed to load the data of " + parsedId + " to migrate it");
                             return;
                         }
-                        loadedUser.getDataHolders().forEach(dataHolder -> dataHolder.setDirty(true));
+                        UserProfiles.of(loadedUser).setAllDirty();
                         to.purgeUser(parsedId);
                         if (!to.saveUser(loadedUser, SaveReason.CUSTOM)) {
                             failed.incrementAndGet();
@@ -110,7 +111,7 @@ public class StorageMigrator {
                         Aurora.logger().severe("Failed to load the data of " + uuid + " to migrate it");
                         return;
                     }
-                    loadedUser.getDataHolders().forEach(dataHolder -> dataHolder.setDirty(true));
+                    UserProfiles.of(loadedUser).setAllDirty();
                     to.purgeUser(uuid);
                     if (!to.saveUser(loadedUser, SaveReason.CUSTOM)) {
                         failed.incrementAndGet();

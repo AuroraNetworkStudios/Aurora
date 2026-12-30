@@ -100,7 +100,7 @@ public final class Saving {
     private void autoSaveTask() {
         this.autoSaveTask = Bukkit.getAsyncScheduler().runDelayed(Aurora.getInstance(), (task) -> {
             var values = state.cache.asMap().values();
-            var toSave = values.stream().filter(u -> u.isLoaded() && u.isDirty()).toList();
+            var toSave = values.stream().filter(u -> u.isLoaded() && UserProfiles.of(u).hasChanges()).toList();
             var offline = state.unsavedOfflineCopies.size();
             if (offline > 0) {
                 var saved = saveOfflineEdits(SaveReason.AUTO_SAVE);

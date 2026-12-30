@@ -247,10 +247,10 @@ public class Config {
                 },
                 (yaml) -> {
                     yaml.set("profiles.shared-data", List.of("aurora/localization"));
-                    yaml.set("profiles.delete-data-with-profile", false);
-                    yaml.setComments("profiles", List.of("With a plugin that gives players several profiles, every profile has its own data: stash, meta, quests, collections..."));
-                    yaml.setComments("profiles.shared-data", List.of("Data that all profiles of a player share, by its name in their file in userdata. aurora/localization is their language"));
-                    yaml.setComments("profiles.delete-data-with-profile", List.of("false: the data of a deleted profile is kept. true: it's removed the next time the player switches profile"));
+                    yaml.set("profiles.delete-data-with-profile", true);
+                    yaml.setComments("profiles", List.of("Profile plugin support. Each profile has its own data (stash, meta, quests, collections, etc.)"));
+                    yaml.setComments("profiles.shared-data", List.of("Data shared between all profiles of a player, using the keys from the userdata files. aurora/localization is the language.", "Changing this does not migrate existing profile data"));
+                    yaml.setComments("profiles.delete-data-with-profile", List.of("Whether to delete the data of deleted profiles. For offline players, it is deleted on their next join"));
                     yaml.set("config-version", 19);
                 }
         );

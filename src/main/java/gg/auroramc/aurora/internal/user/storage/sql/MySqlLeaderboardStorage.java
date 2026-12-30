@@ -209,7 +209,7 @@ public class MySqlLeaderboardStorage implements LeaderboardStorage {
                 ps.setString(2, uuid.toString());
                 ps.executeUpdate();
             }
-            // Those of boards the profile has a newer entry on already
+            // Remove leftovers of boards where the profile already has an entry
             delete(conn, uuid, null);
         } catch (SQLException e) {
             e.printStackTrace();

@@ -61,7 +61,7 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
         }
     }
 
-    // Tables created before there were profiles. SQLite can't change a unique constraint, so the table is made again.
+    // Migrates tables without profile columns. SQLite can't alter unique constraints, so the table is recreated.
     private void addProfiles(Connection conn) throws SQLException {
         try (Statement stmt = conn.createStatement()) {
             try (ResultSet rs = stmt.executeQuery("SELECT 1 FROM pragma_table_info('aurora_leaderboard') WHERE name = 'profile'")) {
@@ -302,7 +302,7 @@ public class SqliteLeaderboardStorage implements LeaderboardStorage {
                 ps.setString(2, uuid.toString());
                 ps.executeUpdate();
             }
-            // Those of boards the profile has a newer entry on already
+            // Remove leftovers of boards where the profile already has an entry
             delete(conn, uuid, null);
         } catch (SQLException e) {
             e.printStackTrace();

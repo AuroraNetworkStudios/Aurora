@@ -64,7 +64,10 @@ public class AuroraAPI {
     }
 
     /**
-     * Gives every profile of a player its own user data. For plugins that have profiles, see {@link ProfileProvider}.
+     * Registers the profile provider. Once set, user data is stored separately for each profile.
+     *
+     * @param provider the profile provider
+     * @see ProfileProvider
      */
     public static void setProfileProvider(ProfileProvider provider) {
         Aurora.getUserManager().setProfileProvider(provider);

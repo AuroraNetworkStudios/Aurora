@@ -4,7 +4,6 @@ import com.google.common.collect.Maps;
 import gg.auroramc.aurora.Aurora;
 import gg.auroramc.aurora.api.AuroraAPI;
 import gg.auroramc.aurora.api.leaderboard.LbEntry;
-import gg.auroramc.aurora.internal.user.UserProfilesHolder;
 import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.Bukkit;
@@ -12,7 +11,6 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
-import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -85,19 +83,27 @@ public class AuroraUser {
         }
     }
 
-    // For the user manager (internal.user.Sessions), not for plugins
-    @ApiStatus.Internal
-    public void loadFromUser(AuroraUser user) {
-        synchronized (serializeLock) {
-            this.configuration = user.configuration;
-            this.dataHolderMap.clear();
-            this.dataHolderMap.putAll(user.dataHolderMap);
-            for (var holder : dataHolderMap.values()) {
-                holder.setUuid(this.uuid);
-                holder.setOwner(this);
-            }
-            this.loaded.set(true);
-        }
+    protected void addHolder(UserDataHolder holder) {
+        holder.setOwner(this);
+        dataHolderMap.put(holder.getClass(), holder);
+    }
+
+    /**
+     * The user returned by {@link UserDataHolder#getUser()} for the holders of this user.
+     */
+    protected AuroraUser getHolderUser() {
+        return this;
+    }
+
+    /**
+     * The profile this user belongs to, or null if the player has no profile. Each profile has its own user instance,
+     * so this never changes once assigned.
+     *
+     * @see ProfileProvider
+     */
+    @Nullable
+    public UUID getProfile() {
+        return null;
     }
 
     public <T extends DataHolder> T getData(Class<T> holderClass) {
@@ -109,14 +115,6 @@ public class AuroraUser {
         }
 
         return null;
-    }
-
-    /**
-     * The profile this data belongs to, null without a profile plugin (see {@link ProfileProvider}).
-     */
-    @Nullable
-    public UUID getProfile() {
-        return getData(UserProfilesHolder.class).getActive();
     }
 
     public UserMetaHolder getMetaData() {

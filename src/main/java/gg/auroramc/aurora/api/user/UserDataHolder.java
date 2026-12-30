@@ -33,12 +33,14 @@ public abstract class UserDataHolder implements DataHolder {
 
     public AuroraUser getUser() {
         var owner = this.owner;
-        return owner != null ? owner : Aurora.getUserManager().getUser(uuid.get());
+        return owner != null ? owner.getHolderUser() : Aurora.getUserManager().getUser(uuid.get());
     }
 
     /**
-     * With a {@link ProfileProvider}, every profile has its own holder data. Return true if this holder separates its
-     * data by profile itself, then it always gets all of it.
+     * Whether this holder manages profile specific data on its own. If true, a single instance is shared between all
+     * profiles of the player instead of having one per profile.
+     *
+     * @see ProfileProvider
      */
     public boolean isProfileAware() {
         return false;

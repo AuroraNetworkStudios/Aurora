@@ -56,7 +56,6 @@ public class UserManager implements Listener {
         saving = new Saving(state, edits, events);
         profiles = new Profiles(state, events);
         sessions = new Sessions(state, edits, offline, saving, events, profiles);
-        registerUserDataHolder(UserProfilesHolder.class);
 
         Bukkit.getPluginManager().registerEvents(this, Aurora.getInstance());
         Bukkit.getOnlinePlayers().forEach(sessions::joinedEarly);
@@ -96,14 +95,16 @@ public class UserManager implements Listener {
     }
 
     /**
-     * @param provider the plugin that has the players' profiles, see {@link ProfileProvider}
+     * Sets the profile provider.
+     *
+     * @param provider the profile provider
      */
     public void setProfileProvider(ProfileProvider provider) {
         profiles.setProvider(provider);
     }
 
     /**
-     * @return the plugin that has the players' profiles, or null if there is none
+     * @return the profile provider, or null if none is set
      */
     @Nullable
     public ProfileProvider getProfileProvider() {
@@ -111,23 +112,32 @@ public class UserManager implements Listener {
     }
 
     /**
-     * Gives an online player the data of a profile, call it when they start playing one. Their {@link AuroraUser} is
-     * replaced, so the unloaded event is called for the old one and the loaded event for the new one. Nothing happens
-     * if they already have the data of this profile. While their data is still loading nothing happens either, it asks
-     * {@link ProfileProvider#getActiveProfile} once loaded, so that has to return the new profile before this is called.
+     * Switches an online player to another profile. All profiles are loaded on join, so the new {@link AuroraUser} is
+     * available as soon as this method returns. The unloaded event is called for the previous user and the loaded event
+     * for the new one.
+     * <p>
+     * Does nothing if the profile is already active or the player's data is still loading. In the latter case the
+     * profile is determined by {@link ProfileProvider#getActiveProfile} once loading finishes, so it must return the new
+     * profile before this method is called.
      *
      * @param player  the player's uuid
-     * @param profile the profile's id
+     * @param profile the profile id
      */
     public void switchProfile(UUID player, UUID profile) {
         profiles.switchProfile(player, profile);
     }
 
     /**
-     * Takes a deleted profile off the leaderboards, call it after {@link ProfileProvider#isDeleted} returns true for
-     * it. The player can be offline.
+     * Removes a deleted profile from the leaderboards. Its user data is also removed if {@code delete-data-with-profile}
+     * is enabled, for offline players on their next join. {@link ProfileProvider#isDeleted} must return true for the
+     * profile before this method is called.
+     *
+     * @param player  the player's uuid
+     * @param profile the profile id
+     * @return a future that completes when the leaderboard entries are removed
      */
     public CompletableFuture<Void> removeProfile(UUID player, UUID profile) {
+        profiles.removeProfile(player, profile);
         return Aurora.getExpansionManager().getExpansion(LeaderboardExpansion.class).removeProfile(player, profile);
     }
 

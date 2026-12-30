@@ -7,5 +7,5 @@ import java.util.List;
 @Getter
 public class ProfilesConfig {
     private List<String> sharedData = List.of("aurora/localization");
-    private Boolean deleteDataWithProfile = false;
+    private Boolean deleteDataWithProfile = true;
 }

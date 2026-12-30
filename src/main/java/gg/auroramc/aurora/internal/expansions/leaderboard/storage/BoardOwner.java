@@ -5,11 +5,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.UUID;
 
 /**
- * Whose entry it is on a board: a player, or one of their profiles.
+ * Owner of a leaderboard entry: a player or one of their profiles.
  */
 public record BoardOwner(UUID player, @Nullable UUID profile, @Nullable String profileName) {
     /**
-     * How a profile is stored. Not null without one, databases allow several rows with a null in a unique key.
+     * Converts a profile id to its column value. Uses an empty string for no profile, because unique keys don't apply to nulls.
      */
     public static String toColumn(@Nullable UUID profile) {
         return profile == null ? "" : profile.toString();

@@ -9,8 +9,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
 /**
- * Leaderboards of values computed from player data, see {@code AuroraAPI.getLeaderboards()}. With a profile plugin,
- * every profile of a player has its own entry (see {@link gg.auroramc.aurora.api.user.ProfileProvider}).
+ * Leaderboards of values computed from player data, see {@code AuroraAPI.getLeaderboards()}. If a
+ * {@link gg.auroramc.aurora.api.user.ProfileProvider} is set, each profile has its own entry.
  */
 public interface Leaderboards {
     /**
@@ -37,7 +37,7 @@ public interface Leaderboards {
     List<LbEntry> getBoard(String board);
 
     /**
-     * How many entries are on the board.
+     * Number of entries on the board.
      */
     long getBoardSize(String board);
 
